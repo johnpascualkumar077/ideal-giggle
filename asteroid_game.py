@@ -36,22 +36,25 @@ LIGHT_BLUE = (100, 160, 255)
 # 宇宙船
 SHIP_WIDTH = 40
 SHIP_HEIGHT = 50
-SHIP_SPEED = 6
+SHIP_SPEED = 360  # ピクセル/秒
 
 # 隕石
 ASTEROID_MIN_SIZE = 20
 ASTEROID_MAX_SIZE = 50
-ASTEROID_BASE_SPEED = 2.0
-ASTEROID_BASE_SPAWN_INTERVAL = 45  # フレーム数
+ASTEROID_BASE_SPEED = 120.0  # ピクセル/秒
+ASTEROID_BASE_SPAWN_INTERVAL = 0.75  # 秒
 
 # 難易度上昇
 DIFFICULTY_INTERVAL = 5  # 秒ごとに難易度上昇
-SPEED_INCREMENT = 0.3
-SPAWN_DECREMENT = 3  # スポーン間隔を減らすフレーム数
-MIN_SPAWN_INTERVAL = 10
+SPEED_INCREMENT = 18.0  # ピクセル/秒 ずつ加速
+SPAWN_DECREMENT = 0.05  # 秒 ずつスポーン間隔を短縮
+MIN_SPAWN_INTERVAL = 0.15  # 秒
 
 # 星の背景
 NUM_STARS = 120
+
+# 衝突判定用 (宇宙船の当たり判定半径)
+SHIP_COLLISION_RADIUS = 14
 
 
 # ---------------------------------------------------------------------------
@@ -59,7 +62,6 @@ NUM_STARS = 120
 # ---------------------------------------------------------------------------
 def draw_ship(surface, x, y, w, h):
     """三角形ベースの宇宙船を描画する。"""
-    # 本体 (三角形)
     nose = (x + w // 2, y)
     left = (x, y + h)
     right = (x + w, y + h)
@@ -67,7 +69,7 @@ def draw_ship(surface, x, y, w, h):
     # コックピット
     cx, cy = x + w // 2, y + h // 3
     pygame.draw.circle(surface, LIGHT_BLUE, (cx, cy), 6)
-    # エンジン炎 (ランダムにゆらめく)
+    # エンジン炎
     flame_h = random.randint(8, 16)
     flame_w = w // 3
     fl_x = x + w // 2 - flame_w // 2
@@ -95,6 +97,15 @@ def make_asteroid_shape(size):
     return points
 
 
+def circles_collide(x1, y1, r1, x2, y2, r2):
+    """2つの円の衝突判定。"""
+    dx = x1 - x2
+    dy = y1 - y2
+    dist_sq = dx * dx + dy * dy
+    radii = r1 + r2
+    return dist_sq < radii * radii
+
+
 # ---------------------------------------------------------------------------
 # クラス: 隕石
 # ---------------------------------------------------------------------------
@@ -104,17 +115,18 @@ class Asteroid:
         self.x = random.randint(self.size, SCREEN_WIDTH - self.size)
         self.y = -self.size
         self.speed = (ASTEROID_BASE_SPEED + speed_multiplier) * random.uniform(0.8, 1.4)
-        self.dx = random.uniform(-0.5, 0.5)
+        self.dx = random.uniform(-30.0, 30.0)  # ピクセル/秒
         self.shape = make_asteroid_shape(self.size)
         self.rotation = random.uniform(0, 2 * math.pi)
-        self.rot_speed = random.uniform(-0.03, 0.03)
+        self.rot_speed = random.uniform(-2.0, 2.0)  # ラジアン/秒
         shade = random.randint(100, 180)
         self.color = (shade, shade - 20, shade - 40)
+        self.collision_radius = self.size * 0.4  # ポリゴンより少し小さく
 
-    def update(self):
-        self.y += self.speed
-        self.x += self.dx
-        self.rotation += self.rot_speed
+    def update(self, dt):
+        self.y += self.speed * dt
+        self.x += self.dx * dt
+        self.rotation += self.rot_speed * dt
 
     def draw(self, surface):
         cos_r = math.cos(self.rotation)
@@ -130,9 +142,9 @@ class Asteroid:
     def is_off_screen(self):
         return self.y > SCREEN_HEIGHT + self.size
 
-    def get_rect(self):
-        half = self.size // 2
-        return pygame.Rect(self.x - half, self.y - half, self.size, self.size)
+    def collides_with(self, cx, cy, cr):
+        """円形の衝突判定。"""
+        return circles_collide(self.x, self.y, self.collision_radius, cx, cy, cr)
 
 
 # ---------------------------------------------------------------------------
@@ -141,24 +153,24 @@ class Asteroid:
 class Particle:
     def __init__(self, x, y):
         angle = random.uniform(0, 2 * math.pi)
-        speed = random.uniform(1.5, 5.0)
+        speed = random.uniform(90.0, 300.0)  # ピクセル/秒
         self.x = x
         self.y = y
         self.dx = math.cos(angle) * speed
         self.dy = math.sin(angle) * speed
-        self.lifetime = random.randint(20, 40)
-        self.age = 0
+        self.lifetime = random.uniform(0.3, 0.7)  # 秒
+        self.age = 0.0
         self.color = random.choice([RED, ORANGE, YELLOW, WHITE])
         self.radius = random.randint(2, 5)
 
-    def update(self):
-        self.x += self.dx
-        self.y += self.dy
-        self.dy += 0.05  # 重力
-        self.age += 1
+    def update(self, dt):
+        self.x += self.dx * dt
+        self.y += self.dy * dt
+        self.dy += 150.0 * dt  # 重力 (ピクセル/秒^2)
+        self.age += dt
 
     def draw(self, surface):
-        alpha = max(0, 1 - self.age / self.lifetime)
+        alpha = max(0.0, 1.0 - self.age / self.lifetime)
         r = max(1, int(self.radius * alpha))
         pygame.draw.circle(surface, self.color, (int(self.x), int(self.y)), r)
 
@@ -173,12 +185,12 @@ class Star:
     def __init__(self):
         self.x = random.randint(0, SCREEN_WIDTH)
         self.y = random.randint(0, SCREEN_HEIGHT)
-        self.speed = random.uniform(0.3, 1.5)
+        self.speed = random.uniform(18.0, 90.0)  # ピクセル/秒
         self.brightness = random.randint(100, 255)
-        self.size = 1 if self.speed < 1.0 else 2
+        self.size = 1 if self.speed < 50.0 else 2
 
-    def update(self):
-        self.y += self.speed
+    def update(self, dt):
+        self.y += self.speed * dt
         if self.y > SCREEN_HEIGHT:
             self.y = 0
             self.x = random.randint(0, SCREEN_WIDTH)
@@ -205,79 +217,102 @@ class Game:
 
     def reset(self):
         """ゲーム状態を初期化する。"""
-        self.ship_x = SCREEN_WIDTH // 2 - SHIP_WIDTH // 2
-        self.ship_y = SCREEN_HEIGHT - 100
+        self.ship_x = float(SCREEN_WIDTH // 2 - SHIP_WIDTH // 2)
+        self.ship_y = float(SCREEN_HEIGHT - 100)
         self.asteroids: list[Asteroid] = []
         self.particles: list[Particle] = []
         self.score = 0
         self.level = 1
-        self.frame_count = 0
-        self.spawn_timer = 0
+        self.elapsed_time = 0.0
+        self.spawn_timer = 0.0
         self.speed_bonus = 0.0
         self.spawn_interval = ASTEROID_BASE_SPAWN_INTERVAL
         self.game_over = False
-        self.game_over_timer = 0
+        self.game_over_timer = 0.0
+
+    # ----- 入力処理 -----
+    def handle_input(self, dt):
+        keys = pygame.key.get_pressed()
+        dx = 0.0
+        dy = 0.0
+        if keys[pygame.K_LEFT]:
+            dx -= 1.0
+        if keys[pygame.K_RIGHT]:
+            dx += 1.0
+        if keys[pygame.K_UP]:
+            dy -= 1.0
+        if keys[pygame.K_DOWN]:
+            dy += 1.0
+
+        # 斜め移動の正規化
+        length = math.sqrt(dx * dx + dy * dy)
+        if length > 0.0:
+            dx /= length
+            dy /= length
+            self.ship_x += dx * SHIP_SPEED * dt
+            self.ship_y += dy * SHIP_SPEED * dt
+
+        # 画面内に制限
+        self.ship_x = max(0.0, min(float(SCREEN_WIDTH - SHIP_WIDTH), self.ship_x))
+        self.ship_y = max(0.0, min(float(SCREEN_HEIGHT - SHIP_HEIGHT), self.ship_y))
 
     # ----- 更新 -----
-    def update(self):
-        self.frame_count += 1
+    def update(self, dt):
+        self.elapsed_time += dt
 
         # 難易度上昇チェック
-        elapsed_sec = self.frame_count / FPS
-        new_level = int(elapsed_sec // DIFFICULTY_INTERVAL) + 1
+        new_level = int(self.elapsed_time // DIFFICULTY_INTERVAL) + 1
         if new_level > self.level:
             self.level = new_level
             self.speed_bonus += SPEED_INCREMENT
             self.spawn_interval = max(
-                MIN_SPAWN_INTERVAL, ASTEROID_BASE_SPAWN_INTERVAL - (self.level - 1) * SPAWN_DECREMENT
+                MIN_SPAWN_INTERVAL,
+                ASTEROID_BASE_SPAWN_INTERVAL - (self.level - 1) * SPAWN_DECREMENT,
             )
 
-        # スコア (生存フレームに基づく)
-        self.score = int(elapsed_sec * 10) + (self.level - 1) * 50
+        # スコア (生存時間に基づく)
+        self.score = int(self.elapsed_time * 10) + (self.level - 1) * 50
 
         # 隕石スポーン
-        self.spawn_timer += 1
+        self.spawn_timer += dt
         if self.spawn_timer >= self.spawn_interval:
-            self.spawn_timer = 0
+            self.spawn_timer -= self.spawn_interval
             self.asteroids.append(Asteroid(self.speed_bonus))
 
         # 隕石更新
         for a in self.asteroids:
-            a.update()
+            a.update(dt)
         self.asteroids = [a for a in self.asteroids if not a.is_off_screen()]
 
-        # 衝突判定
-        ship_rect = pygame.Rect(
-            self.ship_x + 5, self.ship_y + 10, SHIP_WIDTH - 10, SHIP_HEIGHT - 15
-        )
+        # 衝突判定 (円形)
+        ship_cx = self.ship_x + SHIP_WIDTH / 2
+        ship_cy = self.ship_y + SHIP_HEIGHT * 0.45  # 三角形の重心あたり
         for a in self.asteroids:
-            if ship_rect.colliderect(a.get_rect()):
+            if a.collides_with(ship_cx, ship_cy, SHIP_COLLISION_RADIUS):
                 self.trigger_game_over()
                 return
 
+    def update_background(self, dt):
+        """背景・パーティクルなど常に更新するもの。"""
+        for star in self.stars:
+            star.update(dt)
+        for p in self.particles:
+            p.update(dt)
+        self.particles = [p for p in self.particles if not p.is_dead()]
+        # ゲームオーバー中も隕石を動かす
+        if self.game_over:
+            for a in self.asteroids:
+                a.update(dt)
+            self.asteroids = [a for a in self.asteroids if not a.is_off_screen()]
+            self.game_over_timer += dt
+
     def trigger_game_over(self):
         self.game_over = True
-        self.game_over_timer = 0
-        # 爆発パーティクル
-        cx = self.ship_x + SHIP_WIDTH // 2
-        cy = self.ship_y + SHIP_HEIGHT // 2
+        self.game_over_timer = 0.0
+        cx = self.ship_x + SHIP_WIDTH / 2
+        cy = self.ship_y + SHIP_HEIGHT / 2
         for _ in range(50):
             self.particles.append(Particle(cx, cy))
-
-    def handle_input(self):
-        keys = pygame.key.get_pressed()
-        if keys[pygame.K_LEFT]:
-            self.ship_x -= SHIP_SPEED
-        if keys[pygame.K_RIGHT]:
-            self.ship_x += SHIP_SPEED
-        if keys[pygame.K_UP]:
-            self.ship_y -= SHIP_SPEED
-        if keys[pygame.K_DOWN]:
-            self.ship_y += SHIP_SPEED
-
-        # 画面内に制限
-        self.ship_x = max(0, min(SCREEN_WIDTH - SHIP_WIDTH, self.ship_x))
-        self.ship_y = max(0, min(SCREEN_HEIGHT - SHIP_HEIGHT, self.ship_y))
 
     # ----- 描画 -----
     def draw(self):
@@ -285,25 +320,19 @@ class Game:
 
         # 星の背景
         for star in self.stars:
-            star.update()
             star.draw(self.screen)
 
+        # 隕石 (常に描画)
+        for a in self.asteroids:
+            a.draw(self.screen)
+
+        # 宇宙船 (ゲームオーバーでなければ)
         if not self.game_over:
-            # 隕石
-            for a in self.asteroids:
-                a.draw(self.screen)
-            # 宇宙船
-            draw_ship(self.screen, self.ship_x, self.ship_y, SHIP_WIDTH, SHIP_HEIGHT)
-        else:
-            # 隕石は描画し続ける
-            for a in self.asteroids:
-                a.draw(self.screen)
+            draw_ship(self.screen, int(self.ship_x), int(self.ship_y), SHIP_WIDTH, SHIP_HEIGHT)
 
         # パーティクル
         for p in self.particles:
-            p.update()
             p.draw(self.screen)
-        self.particles = [p for p in self.particles if not p.is_dead()]
 
         # HUD
         self.draw_hud()
@@ -315,41 +344,34 @@ class Game:
         pygame.display.flip()
 
     def draw_hud(self):
-        # スコア (左上)
         score_text = self.font_small.render(f"SCORE: {self.score}", True, WHITE)
         self.screen.blit(score_text, (15, 15))
 
-        # レベル (右上)
         level_text = self.font_small.render(f"LEVEL: {self.level}", True, YELLOW)
         self.screen.blit(level_text, (SCREEN_WIDTH - level_text.get_width() - 15, 15))
 
     def draw_game_over(self):
-        self.game_over_timer += 1
-
         # 半透明オーバーレイ
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        alpha = min(160, self.game_over_timer * 4)
+        alpha = min(160, int(self.game_over_timer * 240))
         overlay.fill((0, 0, 0, alpha))
         self.screen.blit(overlay, (0, 0))
 
-        if self.game_over_timer > 30:
-            # GAME OVER テキスト
+        if self.game_over_timer > 0.5:
             go_text = self.font_large.render("GAME OVER", True, RED)
             go_rect = go_text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 60))
             self.screen.blit(go_text, go_rect)
 
-            # 最終スコア
             sc_text = self.font_medium.render(f"Score: {self.score}", True, WHITE)
             sc_rect = sc_text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 10))
             self.screen.blit(sc_text, sc_rect)
 
-            # レベル
             lv_text = self.font_small.render(f"Reached Level {self.level}", True, YELLOW)
             lv_rect = lv_text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 55))
             self.screen.blit(lv_text, lv_rect)
 
-            # リスタート案内
-            if self.game_over_timer % 60 < 40:  # 点滅
+            # リスタート案内 (点滅)
+            if int(self.game_over_timer * 1.5) % 2 == 0:
                 r_text = self.font_small.render("Press R to Restart", True, GRAY)
                 r_rect = r_text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 110))
                 self.screen.blit(r_text, r_rect)
@@ -358,6 +380,10 @@ class Game:
     def run(self):
         running = True
         while running:
+            dt = self.clock.tick(FPS) / 1000.0  # 秒に変換
+            # dtが大きすぎる場合はクランプ (タブ切り替え等)
+            dt = min(dt, 0.05)
+
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
@@ -368,11 +394,11 @@ class Game:
                         self.reset()
 
             if not self.game_over:
-                self.handle_input()
-                self.update()
+                self.handle_input(dt)
+                self.update(dt)
 
+            self.update_background(dt)
             self.draw()
-            self.clock.tick(FPS)
 
         pygame.quit()
         sys.exit()
