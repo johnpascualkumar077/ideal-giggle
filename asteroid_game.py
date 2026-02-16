@@ -10,10 +10,11 @@ Asteroid Avoidance Game
   ESCキー            : 終了
 """
 
-import pygame
+import math
 import random
 import sys
-import math
+
+import pygame
 
 # ---------------------------------------------------------------------------
 # 定数
